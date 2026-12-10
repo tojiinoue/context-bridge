@@ -1,0 +1,27 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><title>Meet DOM 仮想テスト</title><h1>Meet DOM 仮想テスト</h1><p id="result">検証中…</p><button aria-label="Leave call">退出</button><section data-tile-media-id="test-presentation" aria-label="Presentation by Example"><span>screen_share</span><video muted autoplay playsinline style="width:320px"></video></section><script src="../MeetExtension/detector.js?review=20261210"></script><script>
+(async()=>{
+ const out=document.querySelector('#result');let checks=0;const failures=[];
+ function check(ok,message){if(!ok)failures.push(message);checks++}
+ try{
+  const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const c=canvas.getContext('2d');c.fillStyle='#218449';c.fillRect(0,0,320,180);const stream=canvas.captureStream(5);
+  const a=new RTCPeerConnection({iceServers:[]}),b=new RTCPeerConnection({iceServers:[]});
+  a.onicecandidate=e=>{if(e.candidate)b.addIceCandidate(e.candidate).catch(()=>{})};b.onicecandidate=e=>{if(e.candidate)a.addIceCandidate(e.candidate).catch(()=>{})};
+  const received=new Promise(resolve=>{b.ontrack=e=>resolve(new MediaStream([e.track]))});
+  stream.getTracks().forEach(t=>a.addTrack(t,stream));await a.setLocalDescription(await a.createOffer());await b.setRemoteDescription(a.localDescription);await b.setLocalDescription(await b.createAnswer());await a.setRemoteDescription(b.localDescription);
+  const video=document.querySelector('video');const timer=setInterval(()=>{c.fillRect(0,0,320,180)},100);video.srcObject=await received;await video.play();
+  const url='https://meet.google.com/abc-defg-hij';let observation=CBMeet.inspect(document,url);
+  check(observation.joined&&observation.video===video&&observation.kind==='remote','共有タイルを選べない '+JSON.stringify({joined:observation.joined,videoID:observation.videoID,ready:video.readyState,width:video.videoWidth,muted:video.srcObject.getVideoTracks()[0].muted,state:video.srcObject.getVideoTracks()[0].readyState,settings:video.srcObject.getVideoTracks()[0].getSettings(),kind:observation.kind}));
+  const leave=document.querySelector('button');leave.hidden=true;check(!CBMeet.inspect(document,url).joined,'非表示の退出ボタンで録画を開始');leave.hidden=false;
+  const wrapper=document.createElement('div');wrapper.setAttribute('data-tile-media-id','camera-wrapper');const tilePlaceholder=video.parentElement;tilePlaceholder.before(wrapper);
+  const camera=document.createElement('video');camera.muted=true;camera.srcObject=video.srcObject;wrapper.append(camera,tilePlaceholder);await camera.play();
+  const saved=video.srcObject;video.srcObject=null;
+  check(CBMeet.inspect(document,url).video===null,'外側カメラが内側の共有表示を借用');
+  wrapper.before(tilePlaceholder);wrapper.remove();video.srcObject=saved;await video.play();
+  check(!CBMeet.inspect(document,'https://evil.test/abc-defg-hij').joined,'別サイトを許可');
+  const tile=video.parentElement;tile.setAttribute('aria-label','Camera of Example');check(CBMeet.inspect(document,url).video===null,'カメラを共有に誤認');tile.setAttribute('aria-label','Presentation by Example');
+  tile.querySelector('span').textContent='mic';check(CBMeet.inspect(document,url).video===null,'ラベルだけで共有を許可');tile.querySelector('span').textContent='screen_share';
+  document.querySelector('button').remove();check(!CBMeet.inspect(document,url).joined,'参加前を会議に誤認');
+  clearInterval(timer);stream.getTracks().forEach(t=>t.stop());a.close();b.close();out.textContent=failures.length?"FAIL: "+failures.join(" / "):`PASS: 実Chrome DOMと合成videoで${checks}項目。実Meet・カメラ・マイクは使用していません。`;
+ }catch(e){out.textContent='FAIL: '+e.message}
+})();
+</script></html>

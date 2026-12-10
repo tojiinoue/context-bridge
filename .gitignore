@@ -1,0 +1,13 @@
+.DS_Store
+.build/
+dist/
+*.app/
+Recordings/
+Exports/
+*.log
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
