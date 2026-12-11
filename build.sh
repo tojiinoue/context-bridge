@@ -15,7 +15,7 @@ from pathlib import Path
 Path(sys.argv[1]).write_bytes(plistlib.dumps({
  'CFBundleExecutable':'ContextBridge','CFBundleIdentifier':'local.contextbridge.preview',
  'CFBundleName':'Context Bridge','CFBundleDisplayName':'Context Bridge','CFBundlePackageType':'APPL',
- 'CFBundleVersion':'7','CFBundleShortVersionString':'0.5.0','LSMinimumSystemVersion':'14.0',
+ 'CFBundleVersion':'8','CFBundleShortVersionString':'0.5.1','LSMinimumSystemVersion':'14.0',
  'NSHighResolutionCapable':True,
  'NSMicrophoneUsageDescription':'会議中の自分の発言を録音し、このMacで文字起こしします。',
  'NSScreenCaptureUsageDescription':'選択した画面とPC音声を記録し、必要な区間を切り出します。'

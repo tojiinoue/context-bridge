@@ -34,6 +34,7 @@ import ApplicationServices
     var visualStatus = "共有映像は未確認"
     var followShares = UserDefaults.standard.bool(forKey: "experimentalShareFollowing")
     var panel: NSPanel!
+    var panelStack: NSStackView!
     var menuItem: NSStatusItem!
     var timer: Timer?
     var lastSave = 0
@@ -61,6 +62,8 @@ import ApplicationServices
         autoRecord = preferences.isArmed || preferences.meetArmed
         let menu = NSMenu(), item = NSMenuItem(), appMenu = NSMenu()
         appMenu.addItem(withTitle: "小窓を開く", action: #selector(show), keyEquivalent: "0").target = self
+        appMenu.addItem(withTitle: "設定…", action: #selector(configure), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: "詳細…", action: #selector(details), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Google Meet連携…", action: #selector(meetSetup), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Context Bridgeを終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.submenu = appMenu; menu.addItem(item); NSApp.mainMenu = menu
@@ -94,32 +97,41 @@ import ApplicationServices
         update(); show()
     }
     func buildPanel() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 410), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 240), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         panel.title = "Context Bridge"; panel.isFloatingPanel = true; panel.level = .floating
         panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         let root = NSView(); panel.contentView = root
-        let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 12
+        let stack = NSStackView(); panelStack = stack
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(stack)
-        NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 18), stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20)])
-        status.font = .systemFont(ofSize: 13, weight: .semibold); elapsed.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
-        add(row([status, spacer(), elapsed, button("⚙", #selector(configure), flat: true)]), stack)
-        subtitle.font = .systemFont(ofSize: 10); subtitle.textColor = .secondaryLabelColor; subtitle.maximumNumberOfLines = 2; add(subtitle, stack)
+        NSLayoutConstraint.activate([stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 10), stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12), stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12)])
+        status.font = .systemFont(ofSize: 12, weight: .semibold); elapsed.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        add(row([status, spacer(), elapsed]), stack)
         levels.font = .systemFont(ofSize: 10); levels.textColor = .secondaryLabelColor; add(levels, stack)
-        presets.target = self; presets.action = #selector(changePreset); presets.segmentDistribution = .fillEqually; presets.controlSize = .large; add(presets, stack)
-        startLabel.font = .monospacedDigitSystemFont(ofSize: 17, weight: .medium); endLabel.font = startLabel.font
-        let range = row([column("開始", startLabel), spacer(), small("→"), spacer(), column("終了", endLabel), spacer(), button("変更", #selector(editRange), flat: true)])
-        range.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12); range.wantsLayer = true; range.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor; range.layer?.cornerRadius = 8; add(range, stack)
+        presets.target = self; presets.action = #selector(changePreset); presets.segmentDistribution = .fillEqually; presets.controlSize = .regular; add(presets, stack)
+        startLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium); endLabel.font = startLabel.font
+        startLabel.toolTip = "出力区間の開始"; endLabel.toolTip = "出力区間の終了"
+        let range = row([startLabel, small("→"), endLabel, spacer(), button("変更", #selector(editRange), flat: true)])
+        range.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8); range.wantsLayer = true; range.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor; range.layer?.cornerRadius = 6; add(range, stack)
         let marks = row([button("ここから", #selector(markStart)), button("ここまで", #selector(markEnd))]); marks.distribution = .fillEqually; add(marks, stack)
-        duration.font = .systemFont(ofSize: 10); duration.textColor = .secondaryLabelColor
-        preview = button("区間を確認", #selector(previewRange), flat: true); add(row([duration, spacer(), preview]), stack)
-        send = button("記録を準備", #selector(handoff)); send.controlSize = .large; send.bezelColor = .systemPurple; send.heightAnchor.constraint(equalToConstant: 38).isActive = true; add(send, stack)
-        record = button("記録開始", #selector(recordClicked), flat: true)
-        add(row([button("過去の記録", #selector(history), flat: true), spacer(), button("詳細", #selector(details), flat: true), record]), stack)
-        notice.font = .systemFont(ofSize: 10); notice.textColor = .secondaryLabelColor; notice.maximumNumberOfLines = 3; add(notice, stack)
+        send = button("Claudeに渡す ↗", #selector(handoff)); send.bezelColor = .systemPurple; send.heightAnchor.constraint(equalToConstant: 30).isActive = true; add(send, stack)
+        record = button("手動記録", #selector(recordClicked), flat: true)
+        preview = button("区間を確認", #selector(previewRange), flat: true)
+        add(row([button("過去の記録", #selector(history), flat: true), spacer(), preview, record]), stack)
+        notice.font = .systemFont(ofSize: 10); notice.textColor = .secondaryLabelColor; notice.maximumNumberOfLines = 2; add(notice, stack)
         menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menuItem.button?.title = "◯ CB"; menuItem.button?.target = self; menuItem.button?.action = #selector(show)
-        if let screen = NSScreen.main { panel.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.maxX - 385, y: screen.visibleFrame.maxY - 24)) }
+        if let screen = NSScreen.main { panel.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.maxX - 324, y: screen.visibleFrame.maxY - 24)) }
+    }
+    func fitPanel() {
+        guard panel.attachedSheet == nil else { return }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let contentHeight = ceil(panelStack.fittingSize.height) + 20
+        var frame = panel.frameRect(forContentRect: NSRect(x: 0, y: 0, width: 300, height: contentHeight))
+        guard abs(frame.height - panel.frame.height) > 1 else { return }
+        frame.origin = NSPoint(x: panel.frame.minX, y: panel.frame.maxY - frame.height)
+        panel.setFrame(frame, display: true)
     }
     func small(_ text: String) -> NSTextField { let l = NSTextField(labelWithString: text); l.font = .systemFont(ofSize: 10); l.textColor = .secondaryLabelColor; return l }
     func button(_ title: String, _ action: Selector, flat: Bool = false) -> NSButton { let b = NSButton(title: title, target: self, action: action); b.bezelStyle = .rounded; b.isBordered = !flat; b.font = .systemFont(ofSize: flat ? 10 : 12); if flat { b.contentTintColor = .systemPurple }; return b }
@@ -140,7 +152,7 @@ import ApplicationServices
     }
     func update() {
         guard panel != nil else { return }
-        status.stringValue = starting ? "記録を開始中…" : stopping ? "記録を保存中…" : isLive ? "● 会議を記録中" : selected == nil ? (autoRecord ? "○ 会議を待機中" : "○ 初回設定・手動記録") : "● 保存した会議"
+        status.stringValue = starting ? "記録を開始中…" : stopping ? "記録を保存中…" : isLive ? "● 会議を記録中" : selected == nil ? (autoRecord ? "○ 会議を待機中" : "○ 待機中") : "● 保存した会議"
         status.textColor = isLive ? .systemGreen : .labelColor
         elapsed.stringValue = timeText(selected?.duration ?? 0)
         subtitle.stringValue = isLive && autoStarted ? visualStatus : selected.map { $0.title + " · " + $0.target } ?? "初回設定後、Teams / Google Meetを自動で記録"
@@ -148,15 +160,20 @@ import ApplicationServices
         let mic = AudioHealth.label(enabled: useMicrophone, age: Date().timeIntervalSince(micTime), elapsed: runningTime, level: micLevel)
         let sys = AudioHealth.label(enabled: true, age: Date().timeIntervalSince(systemTime), elapsed: runningTime, level: systemLevel)
         levels.stringValue = activeID == nil ? "日本語文字起こし · 外部API不要" : "マイク \(mic)   PC音声 \(sys)"
+        levels.isHidden = activeID == nil
+        status.toolTip = subtitle.stringValue + (preferences.meetArmed ? "\n" + meetStatus : "")
         levels.textColor = activeID != nil && (mic == "未受信" || sys == "未受信") ? .systemOrange : .secondaryLabelColor
         startLabel.stringValue = timeText(selection.range.start); endLabel.stringValue = isLive && selection.followsNow ? "現在" : timeText(selection.range.end)
         duration.stringValue = timeText(selection.range.duration) + " の会議資料"
         presets.selectedSegment = selection.recent == 180 ? 0 : selection.recent == 300 ? 1 : selection.recent == 0 ? 2 : -1
         preview.isEnabled = selected != nil && selection.range.isValid && !starting && !stopping
-        send.title = exporting ? exportPhase : selected == nil ? (preferences.setupComplete ? "設定を確認" : "初回設定") : "Claudeに渡す ↗"
-        send.isEnabled = !starting && !stopping && !exporting && (selected == nil || selection.range.isValid)
+        send.title = exporting ? exportPhase : "Claudeに渡す ↗"
+        send.toolTip = selected == nil ? "会議の記録後に区間を出力できます。設定はアプリメニューから開けます。" : duration.stringValue
+        send.isEnabled = !starting && !stopping && !exporting && (selected != nil && selection.range.isValid)
         record.title = activeID == nil ? "手動記録" : "停止"; record.isEnabled = !starting && !stopping
-        notice.stringValue = terminationRequested ? "保存・出力の完了を待って終了します。" : Date() < transientUntil ? transient : transcriber.pending > 0 ? "文字起こし処理中：\(transcriber.pending)区間。録画は保存済み。" : autoRecord ? (CGPreflightScreenCaptureAccess() ? (preferences.meetArmed ? (Date().timeIntervalSince(meetLastContact) < 15 ? "Meet拡張と接続中 · Chrome全体の音声を記録" : meetStatus) : "Teams自動待機：オン（試験機能）") : "自動記録には画面収録の許可が必要です。⚙で設定。") : "必要な区間を保存して、依頼文をコピーできます。"
+        notice.stringValue = terminationRequested ? "保存・出力の完了を待って終了します。" : Date() < transientUntil ? transient : transcriber.pending > 0 ? "文字起こし処理中：\(transcriber.pending)区間" : autoRecord && !CGPreflightScreenCaptureAccess() ? "画面収録の許可が必要です。メニューの「設定…」から。" : ""
+        notice.isHidden = notice.stringValue.isEmpty
+        fitPanel()
         menuItem.button?.title = activeID == nil ? "◯ CB" : "🔴 CB"
     }
     func flash(_ text: String, seconds: Double = 8) { transient = text; transientUntil = Date().addingTimeInterval(seconds); update() }
@@ -164,6 +181,8 @@ import ApplicationServices
         do { try store.save(sessions[i]) } catch { flash("履歴を保存できません: \(error.localizedDescription)", seconds: 30) }
     }
     @objc func configure() {
+        show()
+        guard panel.attachedSheet == nil else { return }
         guard Lifecycle.canConfigure(starting: starting, stopping: stopping, active: activeID != nil) else { flash("設定変更は記録を停止してから行えます。"); return }
         let alert = NSAlert(); alert.messageText = "初回設定・自動記録"
         alert.informativeText = "Teamsネイティブ版とChromeのGoogle Meetに対応。Meetは同梱の拡張との初回連携が必要です。Meet音声にはChromeの別タブの音も含まれます。共有映像は確認できる場合だけ保存します。自動検知・共有追従は実機未確認の試験機能です。"
@@ -236,15 +255,16 @@ import ApplicationServices
         }
     }
     @objc func meetSetup() {
+        show()
         // Keep this separate from the settings sheet to avoid two overlapping sheets.
         if panel.attachedSheet != nil { flash("先に設定を保存して、アプリメニューのGoogle Meet連携を開いてください。", seconds: 20); return }
         let alert = NSAlert(); alert.messageText = "Google Meetの初回連携"
-        alert.informativeText = "1. ⚙でGoogle Meetの自動記録をオンにして保存。\n2. Chromeの拡張機能ページでデベロッパーモードをオンにし、同梱のMeetExtensionフォルダを読み込みます。\n3. 連携コードをコピーし、拡張の小窓へ貼り付けます。\n\n以降はMeet参加・退出を自動で検知します。拡張導入後、開いていたMeetは再読み込みしてください。"
+        alert.informativeText = "1. メニューの「設定…」でGoogle Meetの自動記録をオンにして保存。\n2. Chromeの拡張機能ページでデベロッパーモードをオンにし、同梱のMeetExtensionフォルダを読み込みます。\n3. 連携コードをコピーし、拡張の小窓へ貼り付けます。\n\n以降はMeet参加・退出を自動で検知します。拡張導入後、開いていたMeetは再読み込みしてください。"
         alert.addButton(withTitle: "連携コードをコピー"); alert.addButton(withTitle: "拡張フォルダを開く"); alert.addButton(withTitle: "閉じる")
         alert.beginSheetModal(for: panel) { [weak self] response in
             guard let self else { return }
             if response == .alertFirstButtonReturn {
-                guard self.preferences.meetArmed else { self.flash("先に⚙でMeet自動記録を有効にして保存してください。", seconds: 20); return }
+                guard self.preferences.meetArmed else { self.flash("先にメニューの「設定…」でMeet自動記録を有効にして保存してください。", seconds: 20); return }
                 NSPasteboard.general.clearContents(); NSPasteboard.general.setString("cb1:" + MeetServer.pairingToken(), forType: .string)
                 self.flash("Meet拡張の小窓にコードを貼り付けてください。", seconds: 20)
             } else if response == .alertSecondButtonReturn {
@@ -294,7 +314,7 @@ import ApplicationServices
                 let allowed = automatic ? AVCaptureDevice.authorizationStatus(for: .audio) == .authorized : await AVCaptureDevice.requestAccess(for: .audio)
                 guard allowed else { throw bridgeError("マイクの利用が許可されていません。設定で許可するか、マイク記録をオフにしてください。") }
             }
-            guard CGPreflightScreenCaptureAccess() else { throw bridgeError("画面収録が許可されていません。⚙から初回設定を確認してください。") }
+            guard CGPreflightScreenCaptureAccess() else { throw bridgeError("画面収録が許可されていません。メニューの「設定…」から許可してください。") }
             let actual: CaptureTarget
             if automatic {
                 actual = try await (meet == nil ? CaptureEngine.teamsAudioTarget() : CaptureEngine.chromeAudioTarget())
@@ -407,7 +427,7 @@ import ApplicationServices
         earlier?.isEnabled = selection.range.start > 0
     }
     @objc func handoff() {
-        guard selected != nil else { configure(); return }
+        guard selected != nil else { return }
         guard selection.range.isValid, !exporting, !terminationRequested, let id = selectedID else { return }
         selection.freeze(); let range = selection.range; exporting = true; exportPhase = "文字起こしを待機中…"; update()
         Task { @MainActor in
@@ -442,7 +462,9 @@ import ApplicationServices
     }
     @objc func chooseHistory(_ item: NSMenuItem) { selectedID = item.representedObject as? String; selection.preset(180, duration: selected?.duration ?? 0, live: isLive); update() }
     @objc func details() {
-        guard let session = selected else { message("Context Bridge", "画面・PC音声・マイクを記録し、日本語をローカルで文字起こしします。⚙で初回設定するとTeamsを待機します。共有追従は試験機能です。手動記録も選べます。\n\n保存先: \(store.root.path)"); return }
+        show()
+        guard panel.attachedSheet == nil else { return }
+        guard let session = selected else { message("Context Bridge", "画面・PC音声・マイクを記録し、日本語をローカルで文字起こしします。メニューの「設定…」で初回設定するとTeamsを待機します。共有追従は試験機能です。手動記録も選べます。\n\nMeet: \(meetStatus)\n保存先: \(store.root.path)"); return }
         let alert = NSAlert(); alert.messageText = session.title
         let pending = session.chunks.filter { $0.kind != "video" && !$0.recognized }.count
         alert.informativeText = "認識済み発言: \(session.utterances.count)件\n未認識の音声: \(pending)区間\n保存先: \(store.directory(session).path)\n\n" + session.warnings.suffix(2).joined(separator: "\n")

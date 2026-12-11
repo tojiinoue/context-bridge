@@ -1,10 +1,14 @@
-Context Bridge 0.5.0 — Apple Silicon Mac向け実用プレビュー
+Context Bridge 0.5.1 — Apple Silicon Mac向け実用プレビュー
 
 対応環境
 ・Apple Silicon搭載Mac（M1以降）
 ・macOS 14 Sonoma以降
 ・展開・動作のために2GB以上の空き容量。録画用にはさらに余裕が必要です。
 ・Intel Mac、Windows、iPhone、iPadには対応していません。
+
+0.5.1の変更
+小窓を幅300ポイントへ縮小。設定と詳細はメニューバーへ移動しました。
+設定は「Context Bridge → 設定…」または⌘,から開きます。
 
 0.5.0の変更
 Chrome版Google Meetの自動参加・退出検知と、確認できる共有映像の取得を追加。
@@ -40,7 +44,7 @@ Recordings/とExports/は消さないでください。旧版のZIPも残せま�
 2. ZIPを展開します。
 3. 展開した「Context Bridge AppleSilicon」フォルダ全体を、そのMacの「書類」など書き込み可能な場所へ移します。
 4. 中の「Context Bridge.app」を開きます。アプリだけをApplicationsへ移す必要はありません。
-5. 「初回設定」から自動記録を有効にし、画面収録・必要ならマイクを許可します。
+5. メニューバーの「Context Bridge → 設定…」から自動記録を有効にし、画面収録・必要ならマイクを許可します。
 6. アプリを起動したままTeamsの会議を開きます。共有追従は設定から別途有効にします。
 7. 検知できない場合やブラウザ版Teamsでは「手動記録」から対象を選んでください。
 
