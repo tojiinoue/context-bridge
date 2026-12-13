@@ -25,14 +25,14 @@ description: Read a Context Bridge meeting export folder, align its transcript w
 
 ## 発言と画面を照合する
 
-1. 対象区間と `warnings`、`transcriptPendingChunks`、`actualCoverage` を確認する。資料がない時間を「発言・共有・議論がなかった」と解釈しない。
+1. 対象区間と `warnings`、`transcriptPendingChunks`、`coverage` を確認する。資料がない時間を「発言・共有・議論がなかった」と解釈しない。
 2. 発言から論点・提案・合意・作業依頼を整理し、`frames.md` に沿って実際の画像を確認する。画像を開けない環境では、画像を見たかのように説明しない。
 3. 「この数字」「ここを変更」など、画面依存の箇所や発言と表示の不一致について、対応時刻の動画を確認する。利用できる動画閲覧機能やローカルのフレーム抽出を使い、会議全体を一律に再処理しない。外部の動画解析サービスへの送信を、このスキルだけで許可されたとみなさない。
 4. 必要な媒体を確認できない場合は「文字起こしと代表画像のみ確認」と明示する。12枚の画像を確認しただけで「動画全体を確認した」と書かない。
 
 時刻には二種類ある。
 
-- `transcript.md` の発言時刻、`actualCoverage` の start/end、共有状態の時刻は **会議開始から**。
+- `transcript.md` の発言時刻、`coverage` の start/end、共有状態の時刻は **会議開始から**。
 - `clip.mp4` / `audio.m4a` の再生時刻は **出力区間開始から**。
 - `クリップ時刻 = 会議時刻 − selection.json.requestedStartSeconds`。例：出力開始が会議10:00なら、会議12:30はクリップ02:30。
 - 画像は `frames.md` に会議時刻とクリップ時刻の両方が載る。そこを優先して対応づける。
