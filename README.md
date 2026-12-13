@@ -15,7 +15,7 @@ Apple Silicon（M1以降）・macOS 14以降に対応します。Intel Mac / Win
 3. メニューバーの「Context Bridge → 設定…」で利用する会議サービスと記録範囲を選びます。Meetには同梱Chrome拡張の初回設定が必要です。
 4. 必要な区間を選び、アプリの「Claudeに渡す」で出力した依頼文をClaude CodeやCodexへ貼り付けます。成果物の形式・品質はそちらのスキルや指示で指定します。
 
-[インストール手順](INSTALL-JA.txt) · [Google Meet / Chromeの初回設定](MEET-SETUP.md) · [詳しい使い方](docs/USAGE.md)
+[インストール手順](INSTALL-JA.txt) · [Google Meet / Chromeの初回設定](MEET-SETUP.md) · [詳しい使い方](docs/USAGE.md) · [AIへの渡し方と読み取りスキル](docs/AI-HANDOFF.md)
 
 音声認識エンジンとモデルは配布ZIPに同梱しています。アプリ内の有料AI API呼び出しはありません。Developer ID署名・Apple公証は未対応のため、macOSで起動が制限される場合があります。
 

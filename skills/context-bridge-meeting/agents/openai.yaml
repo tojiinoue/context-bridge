@@ -1,0 +1,4 @@
+interface:
+  display_name: "Context Bridge 会議資料"
+  short_description: "録画・文字起こし・画面を時刻で照合し、決定事項とToDoを整理する"
+  default_prompt: "$context-bridge-meeting を使い、指定した会議資料フォルダから決定事項・ToDo・未確定事項を根拠時刻付きで整理してください。"
