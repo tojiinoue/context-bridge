@@ -17,3 +17,6 @@ xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache
 xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "$ROOT/Sources/Models.swift" "$ROOT/Sources/Automation.swift" "$ROOT/Sources/MeetProtocol.swift" "$ROOT/Tests/MeetTests.swift" -o "$ROOT/.build/app-build/meet-tests"
 "$ROOT/.build/app-build/meet-tests"
 node "$ROOT/Tests/meet-extension.test.cjs"
+
+xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "$ROOT/Sources/Automation.swift" "$ROOT/Sources/Models.swift" "$ROOT/Tests/TeamsWindowTests.swift" -o "$ROOT/.build/app-build/teams-window-tests"
+"$ROOT/.build/app-build/teams-window-tests"

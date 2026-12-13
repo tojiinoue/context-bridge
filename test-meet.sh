@@ -11,3 +11,6 @@ for file in "$ROOT"/Sources/*.swift; do
 done
 xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "${SOURCES[@]}" "$ROOT/Tests/MeetAppTests.swift" -o "$BUILD/meet-app-tests"
 "$BUILD/meet-app-tests"
+
+xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "${SOURCES[@]}" "$ROOT/Tests/RecordingStopTests.swift" -o "$BUILD/recording-stop-tests"
+"$BUILD/recording-stop-tests"

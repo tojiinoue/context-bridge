@@ -14,6 +14,9 @@ import ScreenCaptureKit
         guard AudioHealth.label(enabled: true, age: 6, elapsed: 20, level: 0) == "未受信",
               AudioHealth.label(enabled: true, age: 0.2, elapsed: 20, level: 0) == "静音",
               AudioHealth.label(enabled: false, age: 100, elapsed: 20, level: 0) == "オフ" else { throw bridgeError("無音と未受信を区別できない") }
+        guard !CaptureFailurePolicy.endsMeeting(automatic: false, source: .video, continuesAudioOnVideoLoss: true),
+              CaptureFailurePolicy.endsMeeting(automatic: false, source: .audio, continuesAudioOnVideoLoss: true),
+              CaptureFailurePolicy.endsMeeting(automatic: false, source: .video) else { throw bridgeError("Teamsの映像欠落で音声まで止める、または音声エラーを無視した") }
         print("PASS: 新OSでのマイク有効・無効、PC音声との分類、未受信と静音の区別")
     }
 }

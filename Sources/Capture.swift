@@ -14,6 +14,7 @@ struct CaptureTarget {
     let processID: pid_t?
     var audioOnly = false
     var externalFrames = false
+    var continuesAudioOnVideoLoss = false
 }
 
 enum CaptureSettings {
@@ -46,6 +47,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     private let renderer = SharedFrameRenderer()
     private var automatic = false
     private var externalFrames = false
+    private var continuesAudioOnVideoLoss = false
     // Lifecycle methods are called on the main actor; frame state stays on queue.
     private var generation = 0
     private var lifecycleRunning = false
@@ -64,13 +66,24 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
     var onChunk: ((MediaChunk) -> Void)?
     var onLevel: ((String, Float) -> Void)?
     var onFailure: ((String) -> Void)?
+    private var reportedVideoState: Bool?
+    var onVideoState: ((Bool) -> Void)?
     var onVisualFailure: ((String) -> Void)?
 
-    static func teamsAudioTarget() async throws -> CaptureTarget {
+    static func teamsWindowTargets() async throws -> (targets: [CaptureTarget], automaticID: CGWindowID?) {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
-        let apps = content.applications.filter { ["com.microsoft.teams2", "com.microsoft.teams"].contains($0.bundleIdentifier) }
-        guard !apps.isEmpty, let display = content.displays.first else { throw bridgeError("Teamsネイティブアプリが見つかりません。ブラウザ版は手動記録を使ってください。") }
-        return CaptureTarget(title: "Teams音声・共有追従は試験機能", filter: SCContentFilter(display: display, including: apps, exceptingWindows: []), width: 1440, height: 900, displayID: nil, windowID: nil, processID: apps.first?.processID, audioOnly: true)
+        let candidates = TeamsWindowSelector.candidates(content.windows.compactMap { window in
+            guard let owner = window.owningApplication else { return nil }
+            return TeamsWindowCandidate(id: window.windowID, processID: owner.processID, bundleID: owner.bundleIdentifier, title: window.title ?? "Teams", frame: window.frame, layer: window.windowLayer)
+        })
+        let targets = candidates.compactMap { candidate -> CaptureTarget? in
+            guard let window = content.windows.first(where: { $0.windowID == candidate.id && $0.owningApplication?.processID == candidate.processID }) else { return nil }
+            let width = min(1440, Int(window.frame.width) * 2) / 2 * 2
+            let height = max(2, Int(Double(width) * window.frame.height / window.frame.width) / 2 * 2)
+            return CaptureTarget(title: "Teamsウィンドウ全体: \(candidate.title)", filter: SCContentFilter(desktopIndependentWindow: window), width: width, height: height, displayID: nil, windowID: candidate.id, processID: candidate.processID, continuesAudioOnVideoLoss: true)
+        }
+        guard !targets.isEmpty else { throw bridgeError("Teamsのウィンドウが見つかりません。会議の窓を表示して手動記録を選んでください。") }
+        return (targets, TeamsWindowSelector.automaticChoice(candidates)?.id)
     }
     static func chromeAudioTarget() async throws -> CaptureTarget {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
@@ -97,7 +110,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
 
     @MainActor func start(target: CaptureTarget, directory: URL, useMicrophone: Bool, timelineOrigin: Double) async throws {
         generation += 1; lifecycleRunning = true; automatic = target.audioOnly
-        externalFrames = target.externalFrames
+        externalFrames = target.externalFrames; continuesAudioOnVideoLoss = target.continuesAudioOnVideoLoss
         self.directory = directory; width = target.width; height = target.height
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("media"), withIntermediateDirectories: true)
         let configuration = CaptureSettings.configuration(width: width, height: height, microphone: useMicrophone)
@@ -110,7 +123,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             nativeMicrophone = true
         }
         origin = timelineOrigin
-        running = true; stream = capture
+        running = true; stream = capture; reportedVideoState = nil
         do {
             try await capture.startCapture()
             if useMicrophone && !nativeMicrophone {
@@ -207,7 +220,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
                 }
                 else if status == .blank || status == .suspended || status == .stopped {
                     lastImage = nil
-                    if automatic { pauseVisual("共有映像が一時停止 · 音声は記録中") }
+                    if automatic || continuesAudioOnVideoLoss { pauseVisual("映像が一時停止 · 音声は記録中") }
                     else { fail("録画対象の映像を取得できなくなりました。記録を停止します。対象を確認して再開してください。") }
                 }
             }
@@ -260,6 +273,11 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         part.close()
         if chunk.duration > 0 { publish(chunk) }
     }
+    private func reportVideoState(_ recording: Bool) {
+        guard reportedVideoState != recording else { return }
+        reportedVideoState = recording
+        DispatchQueue.main.async { self.onVideoState?(recording) }
+    }
     private func writeVideoTick() {
         guard running else { return }
         let time = CMClockGetTime(CMClockGetHostTimeClock()).seconds - origin
@@ -271,18 +289,21 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
         }
         if automatic && !visualGate.isFresh(at: ProcessInfo.processInfo.systemUptime) {
             if lastImage != nil { pauseVisual("共有の確認が途切れました · 音声は記録中") }
+            reportVideoState(false)
             return
         }
-        guard let image = lastImage else { return }
+        guard let image = lastImage else { closeVideo(at: time); reportVideoState(false); return }
         do {
             if let part = video, time - part.start >= 5 { closeVideo(at: time) }
             if video == nil { video = try VideoPart(directory: directory, start: time, width: width, height: height) }
             guard let part = video else { return }
             if part.input.isReadyForMoreMediaData {
                 guard part.adaptor.append(image, withPresentationTime: CMTime(seconds: time - part.start, preferredTimescale: 600)) else { throw part.writer.error ?? bridgeError("映像フレームを保存できません") }
+                reportVideoState(true)
             } else if part.writer.status == .failed { throw part.writer.error ?? bridgeError("映像の保存が停止しました") }
         } catch {
-            if automatic { pauseVisual("共有映像を保存できません · 音声は記録中") }
+            reportVideoState(false)
+            if automatic || continuesAudioOnVideoLoss { pauseVisual("映像を保存できません · 音声は記録中") }
             else { fail("映像を保存できません: \(error.localizedDescription)") }
         }
     }
@@ -294,7 +315,7 @@ final class CaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecke
             if part.writer.status == .completed {
                 self.publish(MediaChunk(file: part.relativePath, kind: "video", start: part.start, duration: max(0, end - part.start)))
             } else { self.queue.async {
-                if CaptureFailurePolicy.endsMeeting(automatic: self.automatic, source: .video) { self.fail(part.writer.error?.localizedDescription ?? "録画ファイルを確定できません") }
+                if CaptureFailurePolicy.endsMeeting(automatic: self.automatic, source: .video, continuesAudioOnVideoLoss: self.continuesAudioOnVideoLoss) { self.fail(part.writer.error?.localizedDescription ?? "録画ファイルを確定できません") }
                 else { self.pauseVisual("共有映像の保存に失敗 · 音声は記録中") }
             } }
             self.finishing.leave()

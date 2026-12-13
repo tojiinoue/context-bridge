@@ -27,6 +27,16 @@ import AppKit
         app.handleMeetEvent(.end(old), observation:nil)
         await Task.yield()
         guard app.activeID == session.id, app.activeMeetID == fresh, !app.stopping else { throw bridgeError("Appが再読み込み後の同じMeetを継続できない") }
+        app.receiveVideoState(true, sessionID: "別の会議", fullWindow: true)
+        guard !app.videoRecording else { throw bridgeError("古い会議の映像通知を採用した") }
+        app.receiveVideoState(true, sessionID: session.id, fullWindow: true)
+        guard app.videoRecording else { throw bridgeError("映像書き込み成功を小窓に反映していない") }
+        app.receiveVideoState(false, sessionID: session.id, fullWindow: true)
+        guard !app.videoRecording, app.activeID == session.id else { throw bridgeError("映像欠落で会議を終了した、または映像ありのまま表示した") }
+        app.stopping = true
+        app.receiveVideoState(true, sessionID: session.id, fullWindow: true)
+        guard !app.videoRecording else { throw bridgeError("停止中に遅れて届いた映像通知を採用した") }
+        print("PASS: 映像成功・欠落を表示へ反映、別会議/停止中の古い通知を除外")
         print("PASS: Appの20回の無画像通知と映像側応答で状態履歴は1件。実録画なし。")
     }
 }

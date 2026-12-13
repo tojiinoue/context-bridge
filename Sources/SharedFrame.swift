@@ -21,7 +21,7 @@ struct SharedVideoLease {
 }
 enum CaptureFailurePolicy {
     enum Source { case video, audio }
-    static func endsMeeting(automatic: Bool, source: Source) -> Bool { !automatic || source == .audio }
+    static func endsMeeting(automatic: Bool, source: Source, continuesAudioOnVideoLoss: Bool = false) -> Bool { !(automatic || continuesAudioOnVideoLoss) || source == .audio }
 }
 
 final class SharedFrameRenderer {

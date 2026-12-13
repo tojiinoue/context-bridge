@@ -114,3 +114,22 @@ struct ShareStability {
         return candidate == previous ? candidate : nil
     }
 }
+
+struct TeamsWindowCandidate {
+    let id: UInt32
+    let processID: Int32
+    let bundleID: String
+    let title: String
+    let frame: CGRect
+    let layer: Int
+}
+enum TeamsWindowSelector {
+    static func candidates(_ windows: [TeamsWindowCandidate]) -> [TeamsWindowCandidate] {
+        windows.filter {
+            ["com.microsoft.teams2", "com.microsoft.teams"].contains($0.bundleID)
+                && $0.layer == 0 && SharedScreenResolver.valid($0.frame)
+                && $0.frame.width >= 320 && $0.frame.height >= 180
+        }
+    }
+    static func automaticChoice(_ windows: [TeamsWindowCandidate]) -> TeamsWindowCandidate? { windows.count == 1 ? windows[0] : nil }
+}

@@ -1,7 +1,6 @@
 import AppKit
 import AVFoundation
 import ScreenCaptureKit
-import ApplicationServices
 
 @MainActor final class BridgeApp: NSObject, NSApplicationDelegate {
     let base = Bundle.main.bundleURL.deletingLastPathComponent()
@@ -23,7 +22,6 @@ import ApplicationServices
     var useMicrophone = true
     var autoRecord = false
     let watcher = MeetingWatcher()
-    let shareObserver = SharedScreenObserver()
     var meetServer: MeetServer?
     var meetPresence = MeetPresence()
     var activeMeetID: String?
@@ -31,6 +29,7 @@ import ApplicationServices
     var meetStatus = "Meet拡張は未接続"
     var meetLastContact = Date.distantPast
     var preferences = AutomationPreferences()
+    var videoRecording = false
     var visualStatus = "共有映像は未確認"
     var followShares = UserDefaults.standard.bool(forKey: "experimentalShareFollowing")
     var panel: NSPanel!
@@ -152,7 +151,7 @@ import ApplicationServices
     }
     func update() {
         guard panel != nil else { return }
-        status.stringValue = starting ? "記録を開始中…" : stopping ? "記録を保存中…" : isLive ? "● 会議を記録中" : selected == nil ? (autoRecord ? "○ 会議を待機中" : "○ 待機中") : "● 保存した会議"
+        status.stringValue = starting ? "記録を開始中…" : stopping ? "記録を保存中…" : isLive ? (videoRecording ? "● 映像＋音声" : "● 音声のみ") : selected == nil ? (autoRecord ? "○ 会議を待機中" : "○ 待機中") : (selected?.chunks.contains(where: { $0.kind == "video" }) == true ? "● 保存した会議" : "● 保存済み（音声）")
         status.textColor = isLive ? .systemGreen : .labelColor
         elapsed.stringValue = timeText(selected?.duration ?? 0)
         subtitle.stringValue = isLive && autoStarted ? visualStatus : selected.map { $0.title + " · " + $0.target } ?? "初回設定後、Teams / Google Meetを自動で記録"
@@ -172,6 +171,7 @@ import ApplicationServices
         send.isEnabled = !starting && !stopping && !exporting && (selected != nil && selection.range.isValid)
         record.title = activeID == nil ? "手動記録" : "停止"; record.isEnabled = !starting && !stopping
         notice.stringValue = terminationRequested ? "保存・出力の完了を待って終了します。" : Date() < transientUntil ? transient : transcriber.pending > 0 ? "文字起こし処理中：\(transcriber.pending)区間" : autoRecord && !CGPreflightScreenCaptureAccess() ? "画面収録の許可が必要です。メニューの「設定…」から。" : ""
+        notice.toolTip = notice.stringValue
         notice.isHidden = notice.stringValue.isEmpty
         fitPanel()
         menuItem.button?.title = activeID == nil ? "◯ CB" : "🔴 CB"
@@ -185,11 +185,11 @@ import ApplicationServices
         guard panel.attachedSheet == nil else { return }
         guard Lifecycle.canConfigure(starting: starting, stopping: stopping, active: activeID != nil) else { flash("設定変更は記録を停止してから行えます。"); return }
         let alert = NSAlert(); alert.messageText = "初回設定・自動記録"
-        alert.informativeText = "Teamsネイティブ版とChromeのGoogle Meetに対応。Meetは同梱の拡張との初回連携が必要です。Meet音声にはChromeの別タブの音も含まれます。共有映像は確認できる場合だけ保存します。自動検知・共有追従は実機未確認の試験機能です。"
-        let automatic = NSButton(checkboxWithTitle: "Teamsを自動で記録する", target: nil, action: nil); automatic.state = preferences.enabled ? .on : .off
+        alert.informativeText = "Teamsは会議ウィンドウ全体（参加者・チャットを含む）を記録します。窓が複数ある場合は対象を選びます。Meetは拡張との初回連携が必要で、音声にはChromeの別タブも含まれます。実会議での動作は未検証です。"
+        let automatic = NSButton(checkboxWithTitle: "Teamsのウィンドウ全体を自動記録", target: nil, action: nil); automatic.state = preferences.enabled ? .on : .off
         let meet = NSButton(checkboxWithTitle: "Google Meetを自動記録（Chrome全体の音声）", target: nil, action: nil); meet.state = preferences.meetEnabled ? .on : .off
         let microphone = NSButton(checkboxWithTitle: "自分のマイクも記録する", target: nil, action: nil); microphone.state = useMicrophone ? .on : .off
-        let sharing = NSButton(checkboxWithTitle: "共有画面に追従する（試験機能）", target: nil, action: nil); sharing.state = followShares ? .on : .off
+        let sharing = NSButton(checkboxWithTitle: "Meetの共有映像も記録する（試験機能）", target: nil, action: nil); sharing.state = followShares ? .on : .off
         let content = NSStackView(views: [automatic, meet, microphone, sharing, small("連携コードはアプリメニューの「Google Meet連携…」からコピー。"), small("Meet共有はページ内の共有映像のみ。取得不能時は音声を継続。")])
         content.orientation = .vertical; content.alignment = .leading; content.spacing = 10; content.frame = NSRect(x: 0, y: 0, width: 380, height: 185)
         alert.accessoryView = content; alert.addButton(withTitle: "保存して待機"); alert.addButton(withTitle: "キャンセル")
@@ -205,7 +205,6 @@ import ApplicationServices
                 // Prompts are limited to this explicit setup action, never an automatic meeting start.
                 if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
                 if self.useMicrophone { _ = await AVCaptureDevice.requestAccess(for: .audio) }
-                if self.followShares && self.preferences.isArmed && !AXIsProcessTrusted() { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
                 self.watcher.enable(self.preferences.isArmed)
                 self.configureMeetBridge()
                 self.flash("設定を保存しました。許可を変更したらアプリを開き直してください。", seconds: 20)
@@ -272,6 +271,32 @@ import ApplicationServices
             }
         }
     }
+    func chooseTeamsWindow() async throws -> CaptureTarget {
+        let choices = try await CaptureEngine.teamsWindowTargets()
+        if let id = choices.automaticID, let target = choices.targets.first(where: { $0.windowID == id }) { return target }
+        guard panel.attachedSheet == nil else { throw bridgeError("Teamsの窓を選ぶため、開いている設定を閉じて手動記録を選んでください。") }
+        show()
+        let alert = NSAlert(); alert.messageText = "記録するTeamsの窓"
+        alert.informativeText = "会議のウィンドウを選んでください。共有部分だけでなく、窓に表示される参加者・チャットも保存します。"
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 26))
+        popup.addItems(withTitles: choices.targets.enumerated().map { "\($0.offset + 1). \($0.element.title)" })
+        alert.accessoryView = popup; alert.addButton(withTitle: "この窓を記録"); alert.addButton(withTitle: "キャンセル")
+        let response: NSApplication.ModalResponse = await withCheckedContinuation { continuation in
+            alert.beginSheetModal(for: panel) { continuation.resume(returning: $0) }
+        }
+        guard response == .alertFirstButtonReturn else { throw bridgeError("Teamsのウィンドウ記録をキャンセルしました。") }
+        let chosen = choices.targets[popup.indexOfSelectedItem]
+        let fresh = try await CaptureEngine.teamsWindowTargets()
+        guard let target = fresh.targets.first(where: { $0.windowID == chosen.windowID && $0.processID == chosen.processID }) else { throw bridgeError("選んだTeamsの窓が閉じられました。手動記録から選び直してください。") }
+        return target
+    }
+    func receiveVideoState(_ recording: Bool, sessionID: String, fullWindow: Bool) {
+        guard activeID == sessionID, !stopping else { return }
+        videoRecording = recording
+        if fullWindow {
+            setVisualStatus(.unknown(recording ? "ウィンドウ全体を記録中" : "映像を受信できません · 音声のみ記録中"), sessionID: sessionID)
+        } else { update() }
+    }
     func chooseManualTarget() {
         Task { @MainActor in
             do {
@@ -317,7 +342,8 @@ import ApplicationServices
             guard CGPreflightScreenCaptureAccess() else { throw bridgeError("画面収録が許可されていません。メニューの「設定…」から許可してください。") }
             let actual: CaptureTarget
             if automatic {
-                actual = try await (meet == nil ? CaptureEngine.teamsAudioTarget() : CaptureEngine.chromeAudioTarget())
+                if meet == nil { actual = try await chooseTeamsWindow() }
+                else { actual = try await CaptureEngine.chromeAudioTarget() }
                 guard automaticMeetingPresent(meet?.session, code: meet?.meetingCode) else { return }
             } else {
                 guard let target = selectedTarget else { return }
@@ -327,8 +353,10 @@ import ApplicationServices
             }
             let formatter = DateFormatter(); formatter.dateFormat = "MM/dd HH:mm"
             var session = try store.create(title: "\(title) \(formatter.string(from: Date()))", target: actual.title)
-            session.expectedSources = (automatic ? [] : ["video"]) + ["system"] + (useMicrophone ? ["mic"] : [])
-            if automatic { session.visualEvents = [.init(time: 0, kind: "unknown", message: followShares ? "共有映像を確認中" : "共有追従はオフ · 音声のみ記録")]; visualStatus = session.visualEvents![0].message }
+            session.expectedSources = (actual.audioOnly ? [] : ["video"]) + ["system"] + (useMicrophone ? ["mic"] : [])
+            let initialVideoStatus = actual.audioOnly ? (followShares ? "Meet共有映像を確認中" : "Meet共有映像はオフ · 音声のみ記録") : "ウィンドウ映像の受信を待っています"
+            session.visualEvents = [.init(time: 0, kind: "unknown", message: initialVideoStatus)]
+            visualStatus = initialVideoStatus; videoRecording = false
             sessions.insert(session, at: 0); selectedID = session.id; activeID = session.id
             startedAt = ProcessInfo.processInfo.systemUptime; lastSave = 0; micTime = .distantPast; systemTime = .distantPast
             selection.preset(180, duration: 0, live: true); autoStarted = automatic; activeMeetID = meet.flatMap { meetPresence.joinedSession(for: $0.meetingCode, preferring: $0.session) }; activeMeetCode = meet?.meetingCode
@@ -347,7 +375,10 @@ import ApplicationServices
                 if let i = self.sessions.firstIndex(where: { $0.id == session.id }) { self.sessions[i].warnings.append(error); self.persist(i) }
                 self.flash(error, seconds: 60); self.suppressCurrentMeeting()
                 if self.starting { self.startupFailure = error; return }
-                Task { @MainActor in await self.stopRecording() }
+                Task { @MainActor in await self.stopRecording(failure: error) }
+            }
+            engine.onVideoState = { [weak self] recording in
+                self?.receiveVideoState(recording, sessionID: session.id, fullWindow: !actual.audioOnly)
             }
             engine.onVisualFailure = { [weak self] text in
                 self?.setVisualStatus(.unknown(text), sessionID: session.id)
@@ -357,18 +388,9 @@ import ApplicationServices
             guard activeID == session.id, !stopping else { return }
             if automatic && !automaticMeetingPresent(meet?.session, code: meet?.meetingCode) { await stopRecording(); return }
             if let meet { activeMeetID = meetPresence.joinedSession(for: meet.meetingCode, preferring: activeMeetID) }
-            if automatic && followShares && meet == nil {
-                shareObserver.onObservation = { [weak self, weak engine] observation, stamp in
-                    guard let self, let engine, self.activeID == session.id, !self.stopping else { return }
-                    self.setVisualStatus(observation, sessionID: session.id)
-                    await engine.updateSharedScreen(observation.selection, observedAt: stamp)
-                }
-                shareObserver.start()
-            }
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "会議を記録中")
             flash("記録を開始しました。音声の反応を確認してください。")
         } catch {
-            shareObserver.stop()
             await capture?.stop()
             if let id = activeID, let i = sessions.firstIndex(where: { $0.id == id }) { sessions[i].state = "failed"; sessions[i].warnings.append(error.localizedDescription); persist(i) }
             if let meet { meetPresence.suppress(meet.session) } else { watcher.suppressUntilCallEnds() }
@@ -377,17 +399,28 @@ import ApplicationServices
             else { message("記録を開始できません", error.localizedDescription) }
         }
     }
-    func stopRecording() async {
+    func stopRecording(failure: String? = nil) async {
         guard !stopping, let id = activeID else { return }
-        stopping = true; shareObserver.stop(); update()
+        stopping = true; update()
         await capture?.stop(); capture = nil
         if let i = sessions.firstIndex(where: { $0.id == id }) {
-            sessions[i].duration = ProcessInfo.processInfo.systemUptime - startedAt; sessions[i].state = "stopped"; persist(i)
+            sessions[i].duration = ProcessInfo.processInfo.systemUptime - startedAt; sessions[i].state = "stopped"
+            if let failure, !sessions[i].warnings.contains(failure) { sessions[i].warnings.append(failure) }
+            persist(i)
         }
         if isLive { selection.update(duration: selected?.duration ?? 0); selection.freeze() }
         activeID = nil; stopping = false; autoStarted = false; activeMeetID = nil; activeMeetCode = nil
         if let activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
-        flash("会議を保存しました。文字起こしは引き続き処理します。")
+        let saved = sessions.first(where: { $0.id == id })
+        let hasVideo = saved?.chunks.contains(where: { $0.kind == "video" }) == true
+        let hasAudio = saved?.chunks.contains(where: { $0.kind == "mic" || $0.kind == "system" }) == true
+        let missingVideo = saved?.expectedSources.contains("video") == true && !hasVideo
+        let outcome: String
+        if !hasVideo && !hasAudio { outcome = "保存できた記録データはありません。" }
+        else if missingVideo { outcome = "映像は保存されませんでした。音声の記録を保存しました。" }
+        else { outcome = "会議を保存しました。文字起こしは引き続き処理します。" }
+        flash(failure.map { $0 + "\n" + outcome } ?? outcome, seconds: failure != nil ? 60 : missingVideo ? 30 : 8)
+
     }
     @objc func changePreset() { selection.preset([180.0, 300, 0][presets.selectedSegment], duration: selected?.duration ?? 0, live: isLive); update() }
     @objc func markStart() { guard isLive, let selected else { editRange(); return }; selection.range = TimeRange(start: selected.duration, end: selected.duration); selection.recent = nil; selection.followsNow = true; update() }
@@ -464,7 +497,7 @@ import ApplicationServices
     @objc func details() {
         show()
         guard panel.attachedSheet == nil else { return }
-        guard let session = selected else { message("Context Bridge", "画面・PC音声・マイクを記録し、日本語をローカルで文字起こしします。メニューの「設定…」で初回設定するとTeamsを待機します。共有追従は試験機能です。手動記録も選べます。\n\nMeet: \(meetStatus)\n保存先: \(store.root.path)"); return }
+        guard let session = selected else { message("Context Bridge", "Teamsは会議ウィンドウ全体と音声を記録します。Meetは拡張から共有映像を取得します。小窓の「映像＋音声／音声のみ」で現在の受信状態を確認できます。\n\nMeet: \(meetStatus)\n保存先: \(store.root.path)"); return }
         let alert = NSAlert(); alert.messageText = session.title
         let pending = session.chunks.filter { $0.kind != "video" && !$0.recognized }.count
         alert.informativeText = "認識済み発言: \(session.utterances.count)件\n未認識の音声: \(pending)区間\n保存先: \(store.directory(session).path)\n\n" + session.warnings.suffix(2).joined(separator: "\n")
