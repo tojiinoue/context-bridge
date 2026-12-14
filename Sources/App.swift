@@ -114,7 +114,7 @@ import ScreenCaptureKit
         let range = row([startLabel, small("→"), endLabel, spacer(), button("変更", #selector(editRange), flat: true)])
         range.edgeInsets = NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8); range.wantsLayer = true; range.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor; range.layer?.cornerRadius = 6; add(range, stack)
         let marks = row([button("ここから", #selector(markStart)), button("ここまで", #selector(markEnd))]); marks.distribution = .fillEqually; add(marks, stack)
-        send = button("Claudeに渡す ↗", #selector(handoff)); send.bezelColor = .systemPurple; send.heightAnchor.constraint(equalToConstant: 30).isActive = true; add(send, stack)
+        send = button("出力してコピー", #selector(handoff)); send.bezelColor = .systemPurple; send.heightAnchor.constraint(equalToConstant: 30).isActive = true; add(send, stack)
         record = button("手動記録", #selector(recordClicked), flat: true)
         preview = button("区間を確認", #selector(previewRange), flat: true)
         add(row([button("過去の記録", #selector(history), flat: true), spacer(), preview, record]), stack)
@@ -166,8 +166,8 @@ import ScreenCaptureKit
         duration.stringValue = timeText(selection.range.duration) + " の会議資料"
         presets.selectedSegment = selection.recent == 180 ? 0 : selection.recent == 300 ? 1 : selection.recent == 0 ? 2 : -1
         preview.isEnabled = selected != nil && selection.range.isValid && !starting && !stopping
-        send.title = exporting ? exportPhase : "Claudeに渡す ↗"
-        send.toolTip = selected == nil ? "会議の記録後に区間を出力できます。設定はアプリメニューから開けます。" : duration.stringValue
+        send.title = exporting ? exportPhase : "出力してコピー"
+        send.toolTip = selected == nil ? "会議の記録後に区間を出力できます。設定はアプリメニューから開けます。" : duration.stringValue + "を保存し、その区間の文字起こしをコピーします。"
         send.isEnabled = !starting && !stopping && !exporting && (selected != nil && selection.range.isValid)
         record.title = activeID == nil ? "手動記録" : "停止"; record.isEnabled = !starting && !stopping
         notice.stringValue = terminationRequested ? "保存・出力の完了を待って終了します。" : Date() < transientUntil ? transient : transcriber.pending > 0 ? "文字起こし処理中：\(transcriber.pending)区間" : autoRecord && !CGPreflightScreenCaptureAccess() ? "画面収録の許可が必要です。メニューの「設定…」から。" : ""
@@ -474,13 +474,17 @@ import ScreenCaptureKit
                 guard let session = sessions.first(where: { $0.id == id }) else { return }
                 exportPhase = "会議資料を準備中…"; update()
                 let directory = try await Exporter.export(session: session, range: range, source: store.directory(session), destination: base.appendingPathComponent("Exports", isDirectory: true))
-                let prompt = try String(contentsOf: directory.appendingPathComponent("request.txt"), encoding: .utf8)
+                let transcript = session.transcriptBody(range)
+                guard !transcript.isEmpty else {
+                    flash("資料を保存しました。この区間の文字起こしがないため、コピーしていません。", seconds: 30)
+                    return
+                }
                 NSPasteboard.general.clearContents()
-                guard NSPasteboard.general.setString(prompt, forType: .string) else { throw bridgeError("資料は保存しましたがコピーできませんでした: \(directory.path)") }
+                guard NSPasteboard.general.setString(transcript, forType: .string) else { throw bridgeError("資料は保存しましたが文字起こしをコピーできませんでした: \(directory.path)") }
                 let pending = session.pendingChunks(range).count
                 let missing = session.coverageWarnings(range)
-                if pending > 0 || !missing.isEmpty { flash("一部未完了でコピー：認識待ち\(pending)区間、欠落\(missing.count)系統。資料の注意を確認。", seconds: 30) }
-                else { flash("依頼文をコピーしました。Claude Codeに⌘Vで貼り付け。", seconds: 15) }
+                if pending > 0 || !missing.isEmpty { flash("資料を保存し、文字起こしをコピー：認識待ち\(pending)区間、欠落\(missing.count)系統あり。", seconds: 30) }
+                else { flash("資料を保存し、文字起こしをコピーしました。⌘Vで貼り付け。", seconds: 15) }
             } catch { message("資料を準備できません", error.localizedDescription) }
         }
     }

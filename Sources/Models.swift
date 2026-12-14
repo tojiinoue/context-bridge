@@ -77,11 +77,17 @@ struct MeetingSession: Codable {
     func selectedUtterances(_ range: TimeRange) -> [Utterance] {
         utterances.filter { range.overlaps(start: $0.start, end: $0.end) }.sorted { $0.start < $1.start }
     }
+    func transcriptBody(_ range: TimeRange) -> String {
+        selectedUtterances(range)
+            .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { "[\(timeText($0.start))–\(timeText($0.end))] \($0.speaker)\n\($0.text)" }
+            .joined(separator: "\n\n")
+    }
     func transcript(_ range: TimeRange) -> String {
-        let rows = selectedUtterances(range).map { "[\(timeText($0.start))–\(timeText($0.end))] \($0.speaker)\n\($0.text)" }
+        let body = transcriptBody(range)
         let pending = pendingChunks(range)
         let status = pending.isEmpty ? "" : "\n文字起こしが未完了の音声区間: " + pending.map { "\($0.kind) \(timeText($0.start))–\(timeText($0.end))" }.joined(separator: ", ") + "\n"
-        return "# \(title)\n\n区間: \(timeText(range.start))–\(timeText(range.end))（会議開始から）\n録画対象: \(target)\n\n音声認識は誤りを含む場合があります。発話が選択境界をまたぐ場合は発話全体を含めています。\n\(status)\n" + coverageWarnings(range).joined(separator: "\n") + "\n\n" + visualSummary(range) + "\n\n" + (rows.isEmpty ? "この区間の認識済み発言はありません。" : rows.joined(separator: "\n\n")) + "\n"
+        return "# \(title)\n\n区間: \(timeText(range.start))–\(timeText(range.end))（会議開始から）\n録画対象: \(target)\n\n音声認識は誤りを含む場合があります。発話が選択境界をまたぐ場合は発話全体を含めています。\n\(status)\n" + coverageWarnings(range).joined(separator: "\n") + "\n\n" + visualSummary(range) + "\n\n" + (body.isEmpty ? "この区間の認識済み発言はありません。" : body) + "\n"
     }
     func visualSummary(_ range: TimeRange) -> String {
         guard let events = visualEvents, !events.isEmpty else { return "" }
