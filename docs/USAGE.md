@@ -1,4 +1,4 @@
-# Context Bridge 0.6.0の使い方
+# Context Bridge 0.6.1の使い方
 
 ## 最初の設定
 

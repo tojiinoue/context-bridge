@@ -32,6 +32,8 @@ zsh build.sh
 
 `Context Bridge.app`が生成されます。`build.sh`は基本テストも実行します。配布物は`zsh package.sh`で`dist/`へ生成します。署名は開発用のad-hoc署名です。モデルや実行ファイルをGitへ追加しないでください。
 
+アイコンの元画像は `Assets/AppIcon.png` です。`build.sh` が `build-icon.sh` を呼び、macOS標準の `sips` と `iconutil` で16〜1024ピクセルの画像を含む `AppIcon.icns` を生成し、アプリに同梱します。
+
 ## テスト
 
 ```sh
