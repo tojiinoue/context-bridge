@@ -7,13 +7,21 @@ final class MeetingWatcher {
     private var timer: Timer?
     private var presence = MeetingPresence()
     private var enabled = false
+    private var pendingStart = false
+    private var latestPresent = false
     var inMeeting: Bool { presence.inMeeting }
     func enable(_ enabled: Bool) {
         self.enabled = enabled
+        deliverPendingStart()
         // Continue observing while disabled so suppression ends only with the call.
         if timer == nil { timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.poll() } }
     }
-    func suppressUntilCallEnds() { presence.suppressUntilEnd() }
+    func suppressUntilCallEnds() { presence.suppressUntilEnd(); pendingStart = false }
+    private func deliverPendingStart() {
+        guard enabled, pendingStart, presence.inMeeting, latestPresent else { return }
+        pendingStart = false
+        onStart?("Microsoft Teams")
+    }
     private func poll() {
         var value: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&value) == kIOReturnSuccess, let raw = value?.takeRetainedValue() else { return }
@@ -30,10 +38,12 @@ final class MeetingWatcher {
         observe(present: calls.contains("Microsoft Teams"))
     }
     func observe(present: Bool) {
+        latestPresent = present
         switch presence.observe(present: present) {
-        case .start: if enabled { onStart?("Microsoft Teams") }
-        case .end: onEnd?()
+        case .start: pendingStart = true
+        case .end: pendingStart = false; onEnd?()
         case nil: break
         }
+        deliverPendingStart()
     }
 }

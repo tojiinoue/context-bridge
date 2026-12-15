@@ -24,6 +24,10 @@ struct MeetPresence {
     private var entries: [String: Entry] = [:]
     private var suppressedCodes: [String: Double] = [:]
     func isJoined(_ id: String) -> Bool { entries[id].map { $0.started && $0.misses < 3 } ?? false }
+    func canAutomaticallyStart(_ id: String) -> Bool {
+        guard let entry = entries[id], entry.started, entry.misses == 0 else { return false }
+        return !entry.suppressed && suppressedCodes[entry.code] == nil
+    }
     func joinedSession(for code: String, preferring id: String?) -> String? {
         if let id, let entry = entries[id], entry.code == code, entry.started, entry.misses < 3 { return id }
         return entries.filter { $0.value.code == code && $0.value.started && $0.value.misses < 3 }.max { $0.value.time < $1.value.time }?.key

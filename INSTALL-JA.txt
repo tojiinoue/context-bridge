@@ -1,10 +1,15 @@
-Context Bridge 0.6.2 — Apple Silicon Mac向け実用プレビュー
+Context Bridge 0.6.3 — Apple Silicon Mac向け実用プレビュー
 
 対応環境
 ・Apple Silicon搭載Mac（M1以降）
 ・macOS 14 Sonoma以降
 ・展開・動作のために2GB以上の空き容量。録画用にはさらに余裕が必要です。
 ・Intel Mac、Windows、iPhone、iPadには対応していません。
+
+0.6.3の変更
+Teamsで会議中に自動記録を有効にしても開始しない問題を修正。
+Meetで退出後すぐに次の会議へ参加すると開始を取りこぼす問題を修正。
+手動停止した会議や開始に失敗した会議を、継続通知で勝手に再開しません。
 
 0.6.2の変更
 「出力してコピー」で資料を保存し、選択区間の文字起こし本文をコピーします。

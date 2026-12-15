@@ -14,3 +14,6 @@ xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache
 
 xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "${SOURCES[@]}" "$ROOT/Tests/RecordingStopTests.swift" -o "$BUILD/recording-stop-tests"
 "$BUILD/recording-stop-tests"
+
+xcrun swiftc -swift-version 5 -module-cache-path "$ROOT/.build/native-mock-cache" "${SOURCES[@]}" "$ROOT/Tests/MeetTransitionTests.swift" -o "$BUILD/meet-transition-tests"
+"$BUILD/meet-transition-tests"

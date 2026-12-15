@@ -230,7 +230,12 @@ import ScreenCaptureKit
     func receiveMeet(_ observation: MeetEvent) -> Bool {
         guard preferences.meetArmed, !terminationRequested, meetPresence.canAccept(observation) else { return false }
         meetLastContact = Date(); meetStatus = "Meet拡張と接続中"
-        for event in meetPresence.receive(observation, now: ProcessInfo.processInfo.systemUptime) { handleMeetEvent(event, observation: observation) }
+        for case let .end(id) in meetPresence.receive(observation, now: ProcessInfo.processInfo.systemUptime) {
+            handleMeetEvent(.end(id), observation: observation)
+        }
+        // A start edge can arrive while the previous recording is still stopping.
+        // Retry eligibility on each heartbeat; explicit stops remain suppressed.
+        handleMeetEvent(.start(observation.session), observation: observation)
         guard activeMeetID == observation.session, let id = activeID, !stopping, followShares, observation.joined else { return false }
         let data = observation.image.flatMap { Data(base64Encoded: $0) }
         capture?.updateMeetFrame(data, observedAt: ProcessInfo.processInfo.systemUptime)
@@ -242,7 +247,7 @@ import ScreenCaptureKit
     func handleMeetEvent(_ event: MeetPresence.Event, observation: MeetEvent?) {
         switch event {
         case .start(let id):
-            guard let observation, observation.session == id, activeID == nil, !starting, !stopping, preferences.meetArmed else { return }
+            guard let observation, observation.session == id, observation.joined, meetPresence.canAutomaticallyStart(id), activeID == nil, !starting, !stopping, preferences.meetArmed else { return }
             Task { @MainActor in await begin(title: "Google Meet", automatic: true, meet: observation) }
         case .end(let id):
             guard activeMeetID == id, activeID != nil else { return }
@@ -332,6 +337,9 @@ import ScreenCaptureKit
     func begin(title: String, automatic: Bool, meet: MeetEvent? = nil) async {
         guard !starting, !stopping, !terminationRequested, activeID == nil else { return }
         guard !automatic || (meet == nil ? preferences.isArmed : preferences.meetArmed) else { return }
+        // Recheck after the scheduling hop: a stop, exit or failed start may have
+        // suppressed this meeting while the task was waiting on the main actor.
+        if automatic, let meet, !meetPresence.canAutomaticallyStart(meet.session) { return }
         starting = true; startupFailure = nil; update(); defer { starting = false; update() }
         do {
             guard transcriber.isReady else { throw bridgeError("同梱の音声認識エンジンまたはモデルが見つかりません。配布用ZIPを展開し直してください。") }
